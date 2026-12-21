@@ -4,20 +4,27 @@ import asyncio
 import socket
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
 import uvicorn
+from sqlalchemy import select
 
+from .db_models import Project
 from .demo_orders_api import create_app
 from .discovery import discover_samples
 from .errors import CheckerError
 from .models import RunReport
+from .persistence import persist_run
 from .planner import plan_spec
 from .reporting import build_report, write_report
 from .runner import execute_plan
 from .security import ensure_local_base_url
+from .settings import DEFAULT_PROJECT_KEY, DEFAULT_TENANT_SLUG
 from .spec import SpecDocument, SpecError
+from .storage import get_tenant, init_database, session_scope
 
 _REQUEST_TIMEOUT_SECONDS = 5.0
 _STARTUP_TIMEOUT_SECONDS = 10.0
@@ -57,6 +64,13 @@ def run_demo(
     output_dir: Path = Path("reports/latest"),
 ) -> RunReport:
     """Start the local sample API, run the checker, stop the API, and report."""
+    with demo_server(fixed=fixed) as base_url:
+        return run_check(base_url, output_dir=output_dir)
+
+
+@contextmanager
+def demo_server(*, fixed: bool = False) -> Iterator[str]:
+    """Run the sample API on a free localhost port for the duration of the block."""
     port = _find_free_port()
     base_url = f"http://127.0.0.1:{port}"
     server = uvicorn.Server(
@@ -73,7 +87,7 @@ def run_demo(
 
     try:
         _wait_until_started(server)
-        return run_check(base_url, output_dir=output_dir)
+        yield base_url
     finally:
         server.should_exit = True
         thread.join(timeout=_STARTUP_TIMEOUT_SECONDS)
@@ -100,6 +114,35 @@ def _find_free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
+
+
+def persist_report(
+    report: RunReport,
+    *,
+    project_key: str = DEFAULT_PROJECT_KEY,
+    kind: str = "cli",
+) -> str:
+    """Store a completed run so it survives restarts and can be served by the API.
+
+    Returns the stored run id.
+    """
+    init_database()
+    with session_scope() as session:
+        tenant = get_tenant(session, DEFAULT_TENANT_SLUG)
+        if tenant is None:  # pragma: no cover - init_database seeds the tenant
+            raise CheckerError("Default tenant is missing; run init_database first.")
+        project = session.scalar(
+            select(Project).where(
+                Project.tenant_id == tenant.id,
+                Project.key == project_key,
+            )
+        )
+        if project is None:
+            project = Project(tenant_id=tenant.id, key=project_key, name=project_key)
+            session.add(project)
+            session.flush()
+        run = persist_run(session, project, report, kind=kind)
+        return run.id
 
 
 def _fetch_spec(base_url: str, client: httpx.Client) -> SpecDocument:

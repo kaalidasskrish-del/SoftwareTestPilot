@@ -14,6 +14,14 @@ htmlcov/
 reports/*
 !reports/.gitkeep
 
+# Local database and evidence store
+data/
+
+# Web UI build output and dependencies
+ui/node_modules/
+ui/dist/
+ui/*.tsbuildinfo
+
 # Local environment / secrets
 .env
 .env.*

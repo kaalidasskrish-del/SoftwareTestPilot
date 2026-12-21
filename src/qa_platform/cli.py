@@ -7,13 +7,13 @@ from pathlib import Path
 
 from .errors import CheckerError
 from .models import RunReport, TestOutcome
-from .service import run_check, run_demo
+from .service import persist_report, run_check, run_demo
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="qa-platform",
-        description="Deterministic, evidence-first QA checker (Brick 0).",
+        description="Deterministic, evidence-first QA checker (Brick 0) with platform spine (Brick 1).",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -32,6 +32,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("reports/latest"),
         help="Directory for report.md and report.json.",
     )
+    demo.add_argument(
+        "--persist",
+        action="store_true",
+        help="Store the run in the platform database so the API and UI can show it.",
+    )
+    demo.add_argument(
+        "--project",
+        default="sample-orders",
+        help="Project key used when --persist is set.",
+    )
 
     check = subparsers.add_parser(
         "check",
@@ -48,6 +58,23 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("reports/latest"),
         help="Directory for report.md and report.json.",
     )
+    check.add_argument(
+        "--persist",
+        action="store_true",
+        help="Store the run in the platform database so the API and UI can show it.",
+    )
+    check.add_argument(
+        "--project",
+        default="sample-orders",
+        help="Project key used when --persist is set.",
+    )
+
+    serve = subparsers.add_parser(
+        "serve",
+        help="Run the control plane API and web UI on localhost.",
+    )
+    serve.add_argument("--host", default="127.0.0.1", help="Bind address (localhost only).")
+    serve.add_argument("--port", type=int, default=8000, help="Port to listen on.")
 
     return parser
 
@@ -55,6 +82,15 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+
+    if args.command == "serve":
+        from .control_api import serve
+
+        if args.host not in {"127.0.0.1", "localhost"}:
+            print("ERROR: only localhost binds are allowed.", file=sys.stderr)
+            return 2
+        serve(host=args.host, port=args.port)
+        return 0
 
     try:
         if args.command == "demo":
@@ -69,6 +105,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     except CheckerError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
+
+    if getattr(args, "persist", False):
+        try:
+            run_id = persist_report(report, project_key=args.project, kind=args.command)
+        except CheckerError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+        print(f"Stored run: {run_id}")
 
     _print_report(report, args.output, mode)
     return 1 if report.summary.failed else 0

@@ -23,10 +23,23 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Install dependencies
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
+
+      - name: Install and build the web UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
 
       - name: Lint
         run: python -m ruff check src tests
@@ -50,6 +63,32 @@ jobs:
         run: |
           python -m qa_platform demo --fixed --output reports/ci-fixed
           python -c "import json,sys; r=json.load(open('reports/ci-fixed/report.json')); sys.exit(0 if r['summary']['failed']==0 else 1)"
+
+      - name: Brick 1 gate — run survives restart and is served by the API
+        run: |
+          python -m qa_platform demo --persist --output reports/ci-persisted
+          python - <<'PY'
+          import json, sys
+          from qa_platform.control_api import create_app
+          from fastapi.testclient import TestClient
+          from qa_platform.storage import reset_engine
+
+          client = TestClient(create_app())
+          runs = client.get("/api/projects/sample-orders/runs").json()
+          assert runs, "no stored run"
+          run_id = runs[0]["run_id"]
+
+          # A fresh engine + app instance must still find the run.
+          reset_engine()
+          fresh = TestClient(create_app())
+          detail = fresh.get(f"/api/runs/{run_id}")
+          assert detail.status_code == 200, detail.text
+          stored = detail.json()
+          on_disk = json.load(open("reports/ci-persisted/report.json"))
+          assert stored["summary"] == on_disk["summary"], "API and CLI summaries differ"
+          assert stored["results"] == on_disk["results"], "API and CLI results differ"
+          print("restart-survival and report-parity OK:", run_id)
+          PY
 
       - name: Upload reports
         if: always()

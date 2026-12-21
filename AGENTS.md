@@ -5,13 +5,30 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 ## Current state
 
 - Project root: `E:\qa-agent-platform`
-- Current phase: **Brick 0 — deterministic API checker (implemented, gates green locally)**
-- Open item: **human review of the demo report** (`reports/latest/report.md`).
-- Next action: if the human approves, start Brick 1 (`docs/PLAN.md` §5). If not, fix the requested issues first.
+- Current phase: **Brick 1 — platform spine (implemented, gates green locally)**
+- Open item: **human review of the web UI** (`http://127.0.0.1:8010`) and `reports/latest/report.md`.
+- Next action: if the human approves, start Brick 2 (`docs/PLAN.md` §6 — Temporal workflow, risk policy, approvals, audit). If not, fix the requested issues first.
 - Do not start a later brick until the current brick's gate is green *and* the human has reviewed the result.
-- Last verified commands: `pytest` → 76 passed, `ruff check src tests` → clean, `mypy src` → clean,
-  `python -m qa_platform demo` → 8 passed / 3 failed / 0 not run (exit 1),
-  `python -m qa_platform demo --fixed` → 11 passed / 0 failed / 0 not run (exit 0).
+- Last verified commands:
+  - `pytest` → 100 passed
+  - `ruff check src tests` → clean
+  - `mypy src` → clean (21 files)
+  - `cd ui && npm run build` → tsc + vite clean
+  - `python -m qa_platform demo` → 8 passed / 3 failed / 0 not run (exit 1)
+  - `python -m qa_platform demo --fixed` → 11 passed / 0 failed / 0 not run (exit 0)
+  - `python -m qa_platform demo --persist` + `serve` → run stored in PostgreSQL, UI shows the same 11/8/3/0 report.
+
+### Brick 1 layout
+
+- `settings.py` — env-driven configuration (`QA_DATABASE_URL`, `QA_DATA_DIR`, `QA_API_KEY`).
+- `storage.py` — engine, sessions, bootstrap seeding (default tenant + `sample-orders` project).
+- `db_models.py` — SQLAlchemy models for tenants, projects, environments, requirements, test catalogue, runs, results.
+- `persistence.py` — writes a completed `RunReport` plus evidence files.
+- `evidence_store.py` — local JSON object store for request/response proof.
+- `control_api.py` — FastAPI control plane, tenant scoping, API-key auth, static UI mount.
+- `service.py` — `run_check`, `run_demo`, `demo_server`, `persist_report`.
+- `cli.py` — `demo`, `check`, `serve` commands (`--persist`, `--project`).
+- `ui/` — React + TypeScript + Vite SPA; build output is mounted at `/`.
 
 ## Read in this order
 
@@ -42,7 +59,7 @@ From the repository root on Windows PowerShell:
 # Setup (once)
 python -m venv .venv
 .\.venv\Scripts\python -m pip install --upgrade pip
-.\.venv\Scripts\python -m pip install -e ".[dev]"
+.\.venv\Scripts\python -m pip install -e ".[dev,postgres]"
 
 # Run the checks
 .\.venv\Scripts\python -m pytest
@@ -54,9 +71,26 @@ python -m venv .venv
 
 # Run against an already running local API
 .\.venv\Scripts\python -m qa_platform check --base-url http://127.0.0.1:8000
+
+# Brick 1: build the web UI (Node 18+, run once per UI change)
+cd ui; npm install; npm run build; cd ..
+
+# Brick 1: store a run, then serve the control plane + UI
+.\.venv\Scripts\python -m qa_platform demo --persist
+.\.venv\Scripts\python -m qa_platform serve --port 8010
+# open http://127.0.0.1:8010
 ```
 
+Environment variables (see `.env.example`):
+
+- `QA_DATABASE_URL` — SQLite by default; `postgresql+psycopg://user:pass@host/db` for PostgreSQL.
+- `QA_DATA_DIR` — where the SQLite file and `evidence/` live (default `./data`).
+- `QA_API_KEY` — when set, every API request must send `X-API-Key`.
+
 The demo writes `reports/latest/report.md` and `reports/latest/report.json`.
+
+Brick 1 writes a second copy of every stored run into the database and serves it from
+`python -m qa_platform serve` (control plane API at `/api/...`, web UI at `/`).
 
 ## Updating progress
 
@@ -70,14 +104,15 @@ The demo writes `reports/latest/report.md` and `reports/latest/report.json`.
 
 The full plan lives in `docs/PLAN.md`. In order:
 
-- Brick 1: platform spine (FastAPI control service, PostgreSQL, saved runs, evidence storage, React shell).
-- Brick 2: durable workflow and human approvals (Temporal, risk policy, audit).
+- Brick 1: platform spine — **done, awaiting human review.**
+- Brick 2: Temporal workflow, risk policy, approvals, audit.
 - Brick 3: Requirement Analyst and Test Design agents (PydanticAI, structured outputs, evals).
 - Brick 4: Playwright UI runner, test data, visual diff, accessibility.
 - Brick 5: failure triage, report/traceability, GitHub integration.
 - Brick 6: Automation Author and production hardening.
 
-Do not add LangGraph, Docker, Temporal, PostgreSQL, React, or AI keys for Brick 0. Add them only in the brick that needs them.
+Do not add LangGraph, Docker, Temporal, or AI keys for the current brick. Add them only in the
+brick that needs them. PostgreSQL and the React UI already exist (Brick 1).
 
 ## Definition of done for a brick
 

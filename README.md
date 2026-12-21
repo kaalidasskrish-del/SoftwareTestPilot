@@ -2,7 +2,14 @@
 
 Governed, evidence-first QA automation platform.
 
-This repository is being built in working bricks. The current brick is **Brick 0: a deterministic API checker** that reads an OpenAPI spec, generates tests, runs them once, and writes evidence-backed reports. AI keys, Temporal, Docker, databases, and dashboards are deliberately not required yet.
+This repository is being built in working bricks. Two are implemented:
+
+- **Brick 0 — deterministic API checker.** Reads an OpenAPI spec, generates tests, runs each
+  test exactly once, and writes evidence-backed Markdown/JSON reports. No AI key, Temporal,
+  Docker, database, or dashboard required.
+- **Brick 1 — platform spine.** Persists runs, results, and evidence in SQLite or PostgreSQL,
+  exposes them through a control plane API, and serves a React web UI with projects, run
+  history, evidence, and traceability.
 
 See:
 
@@ -26,7 +33,7 @@ Run the tests and quality checks:
 .\.venv\Scripts\python -m mypy src
 ```
 
-Run the Brick 0 demo:
+Run the Brick 0 demo (no database needed):
 
 ```powershell
 .\.venv\Scripts\python -m qa_platform demo
@@ -43,9 +50,48 @@ Check an already-running local API:
 .\.venv\Scripts\python -m qa_platform check --base-url http://127.0.0.1:8000
 ```
 
+## Platform spine (Brick 1)
+
+Build the web UI once (Node 18+):
+
+```powershell
+cd ui
+npm install
+npm run build
+cd ..
+```
+
+Store a run in the database and start the control plane:
+
+```powershell
+# optional: use PostgreSQL instead of the default SQLite file
+$env:QA_DATABASE_URL = "postgresql+psycopg://user:password@127.0.0.1:5432/qa_platform"
+
+.\\.venv\Scripts\python -m qa_platform demo --persist
+.\\.venv\Scripts\python -m qa_platform serve --port 8010
+```
+
+Then open <http://127.0.0.1:8010>. The UI shows projects, run history, per-test request and
+response evidence, and the requirement → test → run → result traceability matrix.
+
+Useful endpoints:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/health` | version, auth mode, database driver |
+| `GET /api/projects` | tenant-scoped project list |
+| `POST /api/projects/{key}/runs` | execute a check against a local target and store it |
+| `GET /api/runs/{id}` | the stored report (identical to `report.json`) |
+| `GET /api/runs/{id}/report.md` | the Markdown report |
+| `GET /api/runs/{id}/results/{test}/evidence` | request/response proof for one test |
+| `GET /api/projects/{key}/traceability` | requirement → test → latest outcome |
+
+Set `QA_API_KEY` to require an `X-API-Key` header on every request. Send `X-Tenant` to select a
+tenant (default: `default`); resources are never visible across tenants.
+
 ## Expected Brick 0 result
 
-The demo API has three planted bugs. The report should show exactly three failed checks:
+The demo API has three planted bugs. The report shows exactly three failed checks:
 
 1. Missing order returns HTTP 200 instead of the documented 404.
 2. Detail response omits required `customer_name`.
@@ -54,5 +100,5 @@ The demo API has three planted bugs. The report should show exactly three failed
 Run the fixed-mode control to prove the tests pass when the bugs are removed:
 
 ```powershell
-.\.venv\Scripts\python -m qa_platform demo --fixed
+.\\.venv\Scripts\python -m qa_platform demo --fixed
 ```
