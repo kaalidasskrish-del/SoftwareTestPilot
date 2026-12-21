@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "qa-agent-platform"
+version = "0.1.0"
+description = "Governed, evidence-first QA automation platform"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "jsonschema>=4.23",
+    "pydantic>=2.8",
+    "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+dev = [
+    "mypy>=1.11",
+    "pytest>=8.3",
+    "ruff>=0.6",
+    "types-jsonschema>=4.23",
+]
+
+[project.scripts]
+qa-platform = "qa_platform.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qa_platform"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
+# All tests are functions. This stops pytest from trying to collect imported
+# pydantic models such as TestCase or TestPlan as test classes.
+python_classes = ["NoTestClass"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+packages = ["qa_platform"]
