@@ -1,9 +1,11 @@
 """Static gate G9: governance code can never call an LLM.
 
-The audit, approval and risk-policy modules must import nothing beyond the
-standard library, SQLAlchemy, Pydantic and the package itself. If anyone
-later adds an LLM SDK (or any other surprise dependency) to the code that
-decides or records governance outcomes, this test fails in CI.
+The audit, approval, risk-policy and workflow modules must import nothing
+beyond the standard library, SQLAlchemy, Pydantic, the Temporal SDK (the
+durable execution engine — never a model API) and the package itself. If
+anyone later adds an LLM SDK (or any other surprise dependency) to the code
+that decides, records or orchestrates governance outcomes, this test fails
+in CI.
 """
 
 from __future__ import annotations
@@ -19,6 +21,8 @@ GOVERNANCE_FILES = (
     "src/qa_platform/approvals.py",
     "src/qa_platform/risk_policy.py",
     "src/qa_platform/workflows/contracts.py",
+    "src/qa_platform/workflows/run_check.py",
+    "src/qa_platform/workflows/activities.py",
     "src/qa_platform/db_models.py",
 )
 
@@ -27,6 +31,7 @@ _ALLOWED_ROOTS = set(sys.stdlib_module_names) | {
     "pydantic",
     "qa_platform",
     "sqlalchemy",
+    "temporalio",
 }
 
 

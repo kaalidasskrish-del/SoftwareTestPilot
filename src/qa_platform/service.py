@@ -16,7 +16,7 @@ from .db_models import Project
 from .demo_orders_api import create_app
 from .discovery import discover_samples
 from .errors import CheckerError
-from .models import RunReport
+from .models import RunReport, TestPlan
 from .persistence import persist_run
 from .planner import plan_spec
 from .reporting import build_report, write_report
@@ -41,18 +41,38 @@ def run_check(
     http_client = client or httpx.Client(follow_redirects=False, timeout=_REQUEST_TIMEOUT_SECONDS)
 
     try:
+        plan = plan_from_spec(local_base_url, client=http_client)
+        results = execute_plan(plan, client=http_client)
+        report = build_report(plan, results)
+        write_report(report, output_dir)
+        return report
+    finally:
+        if owns_client:
+            http_client.close()
+
+
+def plan_from_spec(base_url: str, client: httpx.Client | None = None) -> TestPlan:
+    """Fetch the OpenAPI document, discover samples, and build the plan (read-only).
+
+    Shared by ``run_check`` (Brick 0/1 CLI) and the durable workflow's
+    ``build_plan`` activity so both always derive the identical plan — and
+    therefore the identical plan hash — from the same target. Raises
+    ``CheckerError`` for anything structurally wrong with the target; that is
+    a deterministic failure the caller must not blindly retry.
+    """
+    local_base_url = ensure_local_base_url(base_url)
+    owns_client = client is None
+    http_client = client or httpx.Client(follow_redirects=False, timeout=_REQUEST_TIMEOUT_SECONDS)
+
+    try:
         spec_document = _fetch_spec(local_base_url, http_client)
         discovery = discover_samples(spec_document, local_base_url, client=http_client)
-        plan = plan_spec(
+        return plan_spec(
             spec_document,
             local_base_url,
             samples=discovery.samples,
             discovery_gaps=discovery.gaps,
         )
-        results = execute_plan(plan, client=http_client)
-        report = build_report(plan, results)
-        write_report(report, output_dir)
-        return report
     finally:
         if owns_client:
             http_client.close()

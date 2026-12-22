@@ -43,6 +43,44 @@ def execute_plan(plan: TestPlan, client: httpx.Client | None = None) -> list[Tes
     return results
 
 
+def execute_case(case: TestCase, base_url: str, client: httpx.Client | None = None) -> TestResult:
+    """Run one planned test exactly once (single-test entry point for Step C).
+
+    Shares ``_execute_case`` with ``execute_plan`` so the durable workflow and
+    the Brick 0 CLI produce identical results — including the never-retry rule:
+    whatever this single attempt decides is the result.
+    """
+    local_base_url = ensure_local_base_url(base_url)
+    owns_client = client is None
+    http_client = client or httpx.Client(follow_redirects=False, timeout=_REQUEST_TIMEOUT_SECONDS)
+    try:
+        return _execute_case(case, local_base_url, http_client)
+    finally:
+        if owns_client:
+            http_client.close()
+
+
+def not_run_result(case: TestCase, reason: str) -> TestResult:
+    """A NOT RUN result for a case the platform deliberately did not execute.
+
+    The durable workflow uses this for policy blocks, refused approvals and
+    operator cancellation, so every planned test still carries an explicit
+    outcome and a reason instead of a silent gap (rule 6).
+    """
+    return TestResult(
+        test_id=case.id,
+        name=case.name,
+        operation=case.operation,
+        check=case.check,
+        risk=case.risk,
+        outcome=TestOutcome.NOT_RUN,
+        expected=_expected_text(case),
+        actual="Not executed",
+        reason=reason,
+        evidence=None,
+    )
+
+
 def _execute_case(
     case: TestCase,
     base_url: str,

@@ -16,14 +16,23 @@ from qa_platform.models import (
 )
 from qa_platform.plan_hash import compute_plan_hash
 from qa_platform.workflows.contracts import (
+    ApprovalCheck,
     ApprovalRequest,
     ApprovalSignal,
     ApprovalState,
+    ApprovalVerdict,
+    DecisionBody,
     ExecuteTestRequest,
+    FinalizeRunRequest,
+    FinalizeRunResult,
     PlanBundle,
     PlannedTest,
+    PolicyDecisionRecord,
     RunCheckInput,
     RunCheckResult,
+    RunContext,
+    RunStartRequest,
+    StartRunBody,
     bundle_from_plan,
 )
 
@@ -202,3 +211,110 @@ def test_bundle_from_plan_accepts_an_explicit_hash() -> None:
     plan = _sample_plan()
     bundle = bundle_from_plan(plan, plan_hash="explicit")
     assert bundle.plan_hash == "explicit"
+
+
+def test_run_start_and_context_contracts_round_trip() -> None:
+    _round_trip(
+        StartRunBody(
+            base_url="http://127.0.0.1:9000",
+            environment=EnvironmentKind.PRODUCTION,
+            approval_ttl_seconds=600,
+        )
+    )
+    _round_trip(
+        RunStartRequest(
+            tenant_slug="default",
+            project_key="sample-orders",
+            base_url="http://127.0.0.1:9000",
+            workflow_run_id="wf-1",
+            started_by="api",
+        )
+    )
+    _round_trip(
+        RunContext(
+            workflow_run_id="wf-1",
+            tenant_id=1,
+            project_id=2,
+            tenant_slug="default",
+            project_key="sample-orders",
+        )
+    )
+    _round_trip(DecisionBody(approved=True, reason="checked the diff"))
+
+
+def test_approval_verdict_contracts_round_trip() -> None:
+    _round_trip(
+        ApprovalCheck(
+            workflow_run_id="wf-1",
+            tenant_slug="default",
+            approval_id="a-1",
+            test_id="orders.create.valid",
+            target_url="http://127.0.0.1:9000",
+            environment=EnvironmentKind.TEST,
+            plan_hash="a" * 64,
+        )
+    )
+    _round_trip(
+        ApprovalVerdict(
+            approval_id="a-1",
+            test_id="orders.create.valid",
+            status="approved",
+            valid=True,
+            reason="binding matches",
+            decided_by="alice",
+        )
+    )
+
+
+def test_finalize_and_policy_contracts_round_trip() -> None:
+    _round_trip(
+        PolicyDecisionRecord(
+            test_id="refunds.post.valid",
+            action="blocked",
+            risk=RiskLevel.L3_PRODUCTION_IMPACTING,
+            reason="Destructive operation is denied in production by default.",
+        )
+    )
+    _round_trip(
+        FinalizeRunRequest(
+            workflow_run_id="wf-1",
+            tenant_slug="default",
+            project_key="sample-orders",
+            plan=_sample_plan(),
+            policy_decisions=[
+                PolicyDecisionRecord(
+                    test_id="refunds.post.valid",
+                    action="blocked",
+                    risk=RiskLevel.L3_PRODUCTION_IMPACTING,
+                    reason="denied",
+                )
+            ],
+        )
+    )
+    _round_trip(
+        FinalizeRunResult(
+            run_id="wf-1",
+            summary=RunSummary(total=2, passed=1, failed=0, not_run=1),
+            already_persisted=True,
+        )
+    )
+
+
+def test_step_c_contracts_reject_unknown_fields() -> None:
+    with pytest.raises(ValidationError):
+        StartRunBody.model_validate(
+            {"base_url": "http://127.0.0.1:9000", "bogus": 1}
+        )
+    with pytest.raises(ValidationError):
+        DecisionBody.model_validate({"approved": True, "decided_by": "alice"})
+    with pytest.raises(ValidationError):
+        ApprovalVerdict.model_validate(
+            {
+                "approval_id": "a-1",
+                "test_id": "t-1",
+                "status": "approved",
+                "valid": True,
+                "reason": "ok",
+                "extra": True,
+            }
+        )

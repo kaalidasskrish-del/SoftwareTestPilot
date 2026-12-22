@@ -2,11 +2,11 @@
 
 **Updated:** 2026-12-22  
 **Current brick:** Brick 2 — durable workflow + governance  
-**Current status:** Steps A (Alembic) + B (governance core) implemented and verified; 139 tests green locally  
-**Next action:** Step C — Temporal SDK, `RunCheckWorkflow`, idempotent activities, `worker` CLI, durable endpoints, time-skipping tests.
+**Current status:** Steps A (Alembic) + B (governance core) + C (Temporal orchestration) implemented and verified; 172 tests green locally  
+**Next action:** Step D — integration polish, CI gate step for Brick 2, docs, full gates, push, observe Actions on 3.11 + 3.12.
 
 **Remote:** `origin` → <https://github.com/santhoshraj12333-glitch/SoftwareTestPilot> (private)  
-**CI:** run [`50999308267`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50999308267) — **success** on `cce8dc4` (Step A), Python 3.11 + 3.12, 17/17 steps each. Earlier: [`50990410992`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50990410992) on `cf6deed`. (Step B commit will be verified by a fresh run.)
+**CI:** run [`51002267731`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/51002267731) — **success** on `bf86a51` (Step B), Python 3.11 + 3.12, 17/17 steps each. Earlier: [`50999308267`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50999308267) (Step A), [`50991159341`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50991159341), [`50990410992`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50990410992). (Step C commit will be verified by a fresh run.)
 
 This file is the source of truth for progress. Any new AI agent must read `AGENTS.md` and this file before continuing.
 
@@ -105,11 +105,21 @@ Plan: additive-only architecture on top of Brick 1 (never a rewrite). Steps A–
 - [x] Live DB upgraded `0001 → 0002` (`alembic current` → `0002 (head)`, 11 tables), data intact (2/23/23/1/1), live server healthy afterwards.
 - [x] **139 passed** (102 pre-Brick-2 + 4 Step A + 33 Step B), `ruff`, `mypy` (29 files) green.
 
-### Step C — Temporal orchestration
+### Step C — Temporal orchestration ✅ gate green
 
-- [ ] `temporalio` SDK installed; `RunCheckWorkflow` + idempotent activities.
-- [ ] `qa_platform worker` CLI; durable run/approval/cancel endpoints (503 when no client).
-- [ ] Time-skipping workflow tests (approval gating, `execute_test` max_attempts=1).
+- [x] `temporalio>=1.38` hard dependency; `settings.py` `QA_TEMPORAL_ADDRESS|NAMESPACE|TASK_QUEUE`; `temporal_service.connect()` never raises (unreachable front end → `None` → durable endpoints 503, Brick 0/1 unaffected).
+- [x] `workflows/contracts.py` extended: 16 typed contracts total (`extra="forbid"`), incl. `RunStartRequest`, `StartRunBody`, `ApprovalCheck`/`ApprovalVerdict`, `FinalizeRunRequest`/`Result`, `PolicyDecisionRecord`.
+- [x] `workflows/activities.py`: 6 idempotent activities (`record_run_started`, `build_plan`, `execute_test`, `request_approval`, `check_approval`, `finalize_run`) — run start/approval/persist consult the DB first; `CheckerError` → non-retryable `ApplicationError`; blocking work in `asyncio.to_thread`.
+- [x] `workflows/run_check.py` `RunCheckWorkflow`: policy per test (EXECUTE / APPROVAL_REQUIRED / BLOCKED), `execute_test` scheduled `maximum_attempts=1` (G3), approval verdict always re-read from the DB (signal = wake-up only, G1/G2), cancel signal records the rest as NOT RUN (rule 6), bounded infra retries (max 5, backoff).
+- [x] `service.plan_from_spec()` shared by CLI `run_check` and the `build_plan` activity → identical plan hash on both paths; unreachable target fails fast, 1 attempt.
+- [x] `qa_platform worker` CLI (`--address`, `--task-queue`); unreachable Temporal → exit code 2 with a clean error (no traceback).
+- [x] Control API: `POST /api/projects/{key}/durable-runs` (202, typed `RunStartRequest`, run id issued by API, non-local → 400, `X-Actor` → `started_by`), `GET /api/approvals?status=`, `POST /api/approvals/{id}/decision` (named human required → 400, commits expiry marking, best-effort wake-up signal), `GET /api/audit-events?action=&entity_id=`, `POST /api/workflows/{id}/cancel` (tenant proof via `run.started` audit → 404, `RPCError.NOT_FOUND` → 404, other RPC → 502); all durable endpoints 503 without a connection; `serve()` connects in the lifespan.
+- [x] Time-skipping workflow tests (5): durable run == Brick 1 report (same plan hash, same outcomes, exactly 1 run row, `run.started`+`run.completed` audited); G4 per-test attempt counter all == 1; PRODUCTION `/refunds` blocked → NOT RUN + `policy.blocked` audit, never executed; pre-signalled cancel → 0 executions, all NOT RUN with reason; unreachable target → 1 planning attempt, non-retryable failure, no run row, audit trail intact.
+- [x] Real-time e2e tests (3, `start_local` dev server): approve → gated tests execute (named human recorded); reject → NOT RUN with `approval not granted`, no evidence, never executed; **G7 worker restart** — worker A stopped while the run is parked at the approval gate (workflow still `RUNNING`), worker B finishes the same run.
+- [x] Durable API tests (16, fake Temporal): 503 degradation, typed start, unknown-field 422, non-local 400, tenant/project 404s, `X-Actor` 400, decision → audit + `approval_decision` signal, double decision refused (1 signal), expired decision commits the expiry audit, approval/audit reads tenant-scoped, cancel 404/202/404/502 matrix.
+- [x] `tests/test_temporal_service.py` (5): settings defaults + env overrides, `connect()` → `None` unreachable, worker CLI exit 2, CLI wiring.
+- [x] G9 AST gate extended to `workflows/run_check.py` + `workflows/activities.py` (allowed roots + `temporalio`).
+- [x] **172 passed** (139 pre-Step-C + 33 new), `ruff`, `mypy` (33 files), UI build, `demo --fixed` 11/0/0, `serve` smoke (health 200 + durable 503 without Temporal) green.
 
 ### Step D — integration + delivery
 
@@ -128,9 +138,9 @@ Plan: additive-only architecture on top of Brick 1 (never a rewrite). Steps A–
 
 ## Quality gate checklist (run before every commit)
 
-- [x] `python -m pytest` — 139 passed.
+- [x] `python -m pytest` — 172 passed.
 - [x] `python -m ruff check src tests alembic` — All checks passed.
-- [x] `python -m mypy src alembic` — no issues in 29 source files.
+- [x] `python -m mypy src alembic` — no issues in 33 source files.
 - [x] `cd ui && npm run build` — tsc + vite clean.
 - [x] Demo runs on both buggy and fixed API modes.
 - [x] This checklist updated.
@@ -163,6 +173,14 @@ Plan: additive-only architecture on top of Brick 1 (never a rewrite). Steps A–
 | Governance code imports no LLM libraries (AST gate) | `tests/test_governance_no_llm.py` |
 | Run-level L0–L3 policy matrix is deterministic | `tests/test_risk_policy.py` |
 | Live DB at `0002 (head)` with data intact after upgrade | Step B log entry (11 tables, 2/23/23/1/1 unchanged) |
+| Durable run == Brick 1 report (plan hash + outcomes, one run row) | `tests/test_temporal_workflows.py::test_durable_run_matches_the_cli_report` |
+| Every test executes exactly once, never retried (G3/G4) | `tests/test_temporal_workflows.py::test_g4_every_planned_test_executes_exactly_once` |
+| PRODUCTION destructive work blocked with audit proof, never executed | `tests/test_temporal_workflows.py::test_policy_blocked_in_production_never_reaches_the_target` |
+| Operator cancel records every test NOT RUN with a reason | `tests/test_temporal_workflows.py::test_operator_cancel_records_every_test_as_not_run` |
+| Broken target fails after 1 attempt, non-retryable, no partial run | `tests/test_temporal_workflows.py::test_unreachable_target_fails_after_a_single_attempt` |
+| Named-human approval gates execution; rejection → NOT RUN, no evidence | `tests/test_workflow_approvals_e2e.py` |
+| Worker restart resumes a run parked at the approval gate (G7) | `tests/test_workflow_approvals_e2e.py::test_g7_worker_restart_resumes_a_run_parked_at_the_approval_gate` |
+| Durable endpoints degrade to 503 without Temporal; cancel needs audit proof | `tests/test_durable_api.py` |
 
 ---
 
@@ -183,3 +201,4 @@ Plan: additive-only architecture on top of Brick 1 (never a rewrite). Steps A–
 - **2026-12-22:** Created private remote `origin` → `santhoshraj12333-glitch/SoftwareTestPilot`, pushed `main`. **GitHub Actions run [`50990410992`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50990410992) genuinely completed with `success`** on Python 3.11 and 3.12: 17/17 steps each, both Brick 0 gates, the Brick 1 restart/parity gate, and both report artifacts uploaded (9589 / 9573 bytes). Only annotation: a Node.js 20 deprecation warning on `actions/checkout@v4`, `setup-node@v4`, `setup-python@v5`, `upload-artifact@v4` (maintenance item, not a failure). CI is now real, not theoretical.
 - **2026-12-22:** **Brick 1 approved by the human; Brick 2 started.** Environment investigation first: no Docker/podman/Temporal CLI installed → Docker-free local setup selected (tests use `WorkflowEnvironment.start_time_skipping()`/`.start_local()` which auto-download official binaries; manual dev uses `temporal server start-dev`). **Step A (Alembic) done:** migration `0001` autogenerated and hand-reviewed; parity tests added (create_all vs upgrade head, drift meta-test, downgrade, `db upgrade` CLI idempotency) → **106 passed**; `ruff`/`mypy` extended to `alembic/`; migration proven on a real PostgreSQL scratch DB (`PG PARITY OK: 8 tables, 64 columns, 19 indexes` vs live); live DB stamped `0001 (head)` with all data intact (2 runs / 23 results / 23 tests — incl. the human's UI-created run `9a1a8017`); live server re-checked healthy after the stamp. Pushed as `cce8dc4`; **CI run [`50999308267`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50999308267) observed green on 3.11 + 3.12.**
 - **2026-12-22:** **Step B (governance core) done.** Added `audit_events` (append-only: `before_update`/`before_delete` listeners raise; tenant-scoped reads), `approvals` (idempotent per workflow+test, decision requires a named human actor, G2 binding on target/environment/plan-hash/expiry, every lifecycle transition audited in-transaction), `risk_policy.py` (`EXECUTE | APPROVAL_REQUIRED | BLOCKED` wrapping Brick 0 `classify_request`, full L0–L3 matrix, deterministic), and `workflows/contracts.py` (7 strict Pydantic contracts + `bundle_from_plan`). Static AST gate proves governance modules import no LLM SDKs (G9). Migration `0002` autogenerated against a DB at 0001 (only the two new tables detected) and applied to live PostgreSQL → `0002 (head)`, 11 tables, data untouched (2/23/23/1/1), server healthy. Full suite: **139 passed**, `ruff`/`mypy` (29 files) green.
+- **2026-12-22:** **Step C (Temporal orchestration) done — local gates green, 172 passed.** Added `temporalio>=1.38` + `QA_TEMPORAL_*` settings + `temporal_service.connect()` (never raises: unreachable → `None` → durable endpoints 503), 6 idempotent activities (DB-first run start/approval/persist; `CheckerError` → non-retryable), `RunCheckWorkflow` (per-test deterministic policy, `execute_test` `maximum_attempts=1`, approval verdict always re-read from the DB — signals are wake-ups only, cancel → remaining NOT RUN), shared `plan_from_spec` (CLI and workflow produce the same plan hash), `qa_platform worker` CLI (exit 2 when Temporal unreachable), and 5 durable API endpoints (`durable-runs` 202 typed start, approvals list/decision with `X-Actor`, audit-events, cancel with audit-trail tenant proof; `serve()` connects in the lifespan — smoke-tested: health 200 + durable 503 with no Temporal). Tests: 5 time-skipping (report parity incl. plan hash + one run row, G4 attempt counter, PRODUCTION block + `policy.blocked` audit, pre-signalled cancel → 0 executions, broken target → 1 attempt), 3 real-server e2e (approve/reject + **G7**: worker A stopped while parked at the gate, worker B finishes), 16 fake-Temporal API tests, 5 service/CLI tests, contracts extended to 16 models, G9 allowlist now covers the workflow modules. Gate details found and fixed en route: buggy demo mutates its own state so parity uses two fresh servers; planner needs a JSON body to plan a write test; test helpers must `init_database()` before the first activity does. Full suite **172 passed**, `ruff` clean, `mypy` 33 files, UI build clean, `demo --fixed` 11/0/0. Not yet pushed — commit + CI observation is the next action (Step D kickoff).

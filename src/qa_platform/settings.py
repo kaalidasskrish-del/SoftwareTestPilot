@@ -49,3 +49,25 @@ def api_key() -> str | None:
 
 def auth_mode() -> str:
     return "api_key" if api_key() else "local"
+
+
+def temporal_address() -> str:
+    """Temporal frontend address (host:port) for the control API and the worker.
+
+    Docker-free development uses the SDK's self-contained servers, which expose
+    the same address shape as ``temporal server start-dev`` (127.0.0.1:7233).
+    """
+    raw = os.environ.get("QA_TEMPORAL_ADDRESS", "").strip()
+    return raw or "127.0.0.1:7233"
+
+
+def temporal_namespace() -> str:
+    """Temporal namespace. One platform deployment uses one namespace."""
+    raw = os.environ.get("QA_TEMPORAL_NAMESPACE", "").strip()
+    return raw or "default"
+
+
+def temporal_task_queue() -> str:
+    """Task queue the durable-run worker polls and the API starts runs on."""
+    raw = os.environ.get("QA_TEMPORAL_TASK_QUEUE", "").strip()
+    return raw or "qa-platform"

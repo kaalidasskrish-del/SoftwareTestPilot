@@ -7,23 +7,25 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 - Project root: `E:\qa-agent-platform`
 - Remote: `origin` → <https://github.com/santhoshraj12333-glitch/SoftwareTestPilot> (private, created 2026-12-22).
 - CI: **GitHub Actions genuinely green** — run [`50990410992`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50990410992), Python 3.11 + 3.12, 17/17 steps each. Do not claim CI passed for any run you have not actually observed.
-- Current phase: **Brick 2 — durable workflow + governance. Steps A (Alembic) and B (governance core) complete, 139 tests green locally.**
+- Current phase: **Brick 2 — durable workflow + governance. Steps A (Alembic), B (governance core) and C (Temporal orchestration) complete, 172 tests green locally.**
 - Brick 1: **approved by the human (2026-12-22)** — no open items.
-- Next action: Step C — Temporal SDK, `RunCheckWorkflow` + idempotent activities, `qa_platform worker` CLI, durable run/approval/cancel endpoints (503 when no client), time-skipping workflow tests. Then Step D (integration tests, CI gate, push, observe Actions). Plan and acceptance criteria G1–G10: `docs/STATUS.md` (Brick 2 section) and `docs/PLAN.md` §6.
+- Next action: Step D — integration polish, CI gate step for Brick 2, docs, full gates, push, observe Actions on 3.11 + 3.12. Plan and acceptance criteria G1–G10: `docs/STATUS.md` (Brick 2 section) and `docs/PLAN.md` §6.
 - Do not start a later step until the current step's gate is green.
 - Last verified commands:
-  - `pytest` → 139 passed (102 pre-Brick-2 + 4 Step A + 33 Step B)
+  - `pytest` → 172 passed (102 pre-Brick-2 + 4 Step A + 33 Step B + 33 Step C)
   - `ruff check src tests alembic` → clean
-  - `mypy src alembic` → clean (29 files)
+  - `mypy src alembic` → clean (33 files)
   - `cd ui && npm run build` → tsc + vite clean
   - `python -m qa_platform demo` → 8 passed / 3 failed / 0 not run (exit 1)
   - `python -m qa_platform demo --fixed` → 11 passed / 0 failed / 0 not run (exit 0)
   - `python -m qa_platform demo --persist` + `serve` → run stored in PostgreSQL, UI shows the same 11/8/3/0 report.
+  - `serve` smoke (Step C): health 200, `POST .../durable-runs` → 503 with no Temporal running, startup clean.
   - CI gate step executed locally under `bash -eo pipefail` → exit 0 (`restart-survival and report-parity OK`).
   - `python -m alembic upgrade head` on a scratch PostgreSQL DB → `PG PARITY OK: 8 tables, 64 columns, 19 indexes` vs the live DB.
   - `python -m alembic stamp 0001` on the live DB → `0001 (head)`, row counts unchanged (2/23/23/1/1).
   - `python -m alembic upgrade head` (Step B) on the live DB → `0002 (head)`, 11 tables, data intact, server healthy.
   - GitHub Actions run `50999308267` on `cce8dc4` (Step A) → observed `completed/success`, 3.11 + 3.12.
+  - GitHub Actions run `51002267731` on `bf86a51` (Step B) → observed `completed/success`, 3.11 + 3.12.
 
 ### Brick 1 layout
 
@@ -37,7 +39,7 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 - `cli.py` — `demo`, `check`, `serve` commands (`--persist`, `--project`).
 - `ui/` — React + TypeScript + Vite SPA; build output is mounted at `/`.
 
-### Brick 2 layout (Steps A + B)
+### Brick 2 layout (Steps A + B + C)
 
 - `alembic.ini`, `alembic/env.py` — migrations; URL always from `qa_platform.settings`.
 - `alembic/versions/0001_brick1_schema.py` — exact Brick 1 schema (adopt existing DBs with `alembic stamp 0001`).
@@ -45,8 +47,17 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 - `src/qa_platform/audit.py` — append-only audit writer (immutability listeners live in `db_models.py`).
 - `src/qa_platform/approvals.py` — approval lifecycle bound to target + environment + plan hash + expiry.
 - `src/qa_platform/risk_policy.py` — run-level `EXECUTE | APPROVAL_REQUIRED | BLOCKED` wrapping `policy.classify_request`.
-- `src/qa_platform/workflows/contracts.py` — typed Pydantic contracts for the workflow (Step C adds the workflow itself).
-- `tests/test_migrations.py`, `test_audit.py`, `test_approvals.py`, `test_risk_policy.py`, `test_contracts.py`, `test_governance_no_llm.py` — the gates.
+- `src/qa_platform/workflows/contracts.py` — 16 typed Pydantic contracts (`extra="forbid"`).
+- `src/qa_platform/workflows/activities.py` — 6 idempotent activities (DB-first; `CheckerError` → non-retryable).
+- `src/qa_platform/workflows/run_check.py` — `RunCheckWorkflow`: policy per test, `execute_test` max_attempts=1, approval verdict re-read from the DB, cancel → remaining NOT RUN.
+- `src/qa_platform/temporal_service.py` — `connect()` never raises; unreachable → `None` → endpoints 503.
+- `src/qa_platform/worker.py` — `run_worker`/`serve_worker` (exit 2 when Temporal unreachable).
+- `src/qa_platform/service.py` — `plan_from_spec()` shared by the CLI and the `build_plan` activity (identical plan hash).
+- `tests/test_migrations.py`, `test_audit.py`, `test_approvals.py`, `test_risk_policy.py`, `test_contracts.py`, `test_governance_no_llm.py` — Step A/B gates.
+- `tests/test_temporal_workflows.py` — time-skipping server: report parity, G4 attempt counter, policy block, cancel, fail-fast.
+- `tests/test_workflow_approvals_e2e.py` — real dev server: approve/reject + G7 worker restart parked at the approval gate.
+- `tests/test_durable_api.py` — fake Temporal: 503s, typed start, actor/tenant proofs, cancel matrix.
+- `tests/test_temporal_service.py` — settings, unreachable degradation, worker CLI exit codes.
 
 ## Read in this order
 
@@ -100,6 +111,11 @@ cd ui; npm install; npm run build; cd ..
 
 # Brick 2: apply Alembic migrations to the configured database, then seed defaults
 .\.venv\Scripts\python -m qa_platform db upgrade
+
+# Brick 2: run the durable-run worker (needs a Temporal front end, e.g.
+# `temporal server start-dev` in another terminal; tests use the SDK's
+# self-contained servers instead — no Docker, no Temporal CLI)
+.\.venv\Scripts\python -m qa_platform worker
 ```
 
 Environment variables (see `.env.example`):
@@ -107,6 +123,9 @@ Environment variables (see `.env.example`):
 - `QA_DATABASE_URL` — SQLite by default; `postgresql+psycopg://user:pass@host/db` for PostgreSQL.
 - `QA_DATA_DIR` — where the SQLite file and `evidence/` live (default `./data`).
 - `QA_API_KEY` — when set, every API request must send `X-API-Key`.
+- `QA_TEMPORAL_ADDRESS` — Temporal frontend for `serve`/`worker` (default `127.0.0.1:7233`).
+- `QA_TEMPORAL_NAMESPACE` — Temporal namespace (default `default`).
+- `QA_TEMPORAL_TASK_QUEUE` — task queue shared by the API and the worker (default `qa-platform`).
 
 The demo writes `reports/latest/report.md` and `reports/latest/report.json`.
 
@@ -126,7 +145,7 @@ Brick 1 writes a second copy of every stored run into the database and serves it
 The full plan lives in `docs/PLAN.md`. In order:
 
 - Brick 1: platform spine — **done, approved 2026-12-22.**
-- Brick 2: Temporal workflow, risk policy, approvals, audit — **in progress (Step A: Alembic done).**
+- Brick 2: Temporal workflow, risk policy, approvals, audit — **in progress (Steps A, B, C done; Step D remaining).**
 - Brick 3: Requirement Analyst and Test Design agents (PydanticAI, structured outputs, evals).
 - Brick 4: Playwright UI runner, test data, visual diff, accessibility.
 - Brick 5: failure triage, report/traceability, GitHub integration.

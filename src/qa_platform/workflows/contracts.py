@@ -21,6 +21,7 @@ from ..models import (
     RunSummary,
     TestCase,
     TestPlan,
+    TestResult,
 )
 from ..plan_hash import compute_plan_hash
 
@@ -36,6 +37,51 @@ class RunCheckInput(BaseModel):
     environment: EnvironmentKind = EnvironmentKind.TEST
     kind: str = "durable"
     approval_ttl_seconds: int = Field(default=1800, ge=60)
+
+
+class StartRunBody(BaseModel):
+    """HTTP body of ``POST /api/projects/{key}/durable-runs``.
+
+    Tenancy comes from the path/header, and the run id is issued by the API,
+    so the body carries only what the caller actually decides.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    base_url: str
+    environment: EnvironmentKind = EnvironmentKind.TEST
+    kind: str = "durable"
+    approval_ttl_seconds: int = Field(default=1800, ge=60)
+
+
+class RunStartRequest(RunCheckInput):
+    """Durable workflow input: the run to check plus the identity the API issued."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    workflow_run_id: str
+    started_by: str = "api"
+
+
+class RunContext(BaseModel):
+    """Result of ``record_run_started``: confirmed tenancy for later activities."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    workflow_run_id: str
+    tenant_id: int
+    project_id: int
+    tenant_slug: str
+    project_key: str
+
+
+class DecisionBody(BaseModel):
+    """HTTP body of ``POST /api/approvals/{id}/decision`` — a named human's call."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    approved: bool
+    reason: str = ""
 
 
 class PlannedTest(BaseModel):
@@ -126,6 +172,68 @@ class RunCheckResult(BaseModel):
     executed: int = 0
     approval_required: int = 0
     blocked: int = 0
+
+
+class ApprovalCheck(BaseModel):
+    """Activity input: re-read one approval from the database (the source of truth)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    workflow_run_id: str
+    tenant_slug: str
+    approval_id: str
+    test_id: str
+    target_url: str
+    environment: EnvironmentKind
+    plan_hash: str
+
+
+class ApprovalVerdict(BaseModel):
+    """Activity result: whether the G2 binding allows this approval to be used."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    approval_id: str
+    test_id: str
+    status: str
+    valid: bool
+    reason: str
+    decided_by: str | None = None
+
+
+class PolicyDecisionRecord(BaseModel):
+    """A deterministic policy outcome that must be visible in the audit trail."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    test_id: str
+    action: str
+    risk: RiskLevel
+    reason: str
+
+
+class FinalizeRunRequest(BaseModel):
+    """Activity input: persist one completed run exactly once, with its proof."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    workflow_run_id: str
+    tenant_slug: str
+    project_key: str
+    kind: str = "durable"
+    plan: TestPlan
+    results: list[TestResult] = Field(default_factory=list)
+    policy_decisions: list[PolicyDecisionRecord] = Field(default_factory=list)
+
+
+class FinalizeRunResult(BaseModel):
+    """Activity result: the stored run id and its summary (idempotent)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    summary: RunSummary
+    already_persisted: bool = False
 
 
 def bundle_from_plan(plan: TestPlan, *, plan_hash: str | None = None) -> PlanBundle:

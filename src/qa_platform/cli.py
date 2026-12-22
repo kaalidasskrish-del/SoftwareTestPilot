@@ -86,6 +86,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="Apply all Alembic migrations to the configured database, then seed defaults.",
     )
 
+    worker = subparsers.add_parser(
+        "worker",
+        help="Run the Temporal worker that executes durable runs (Brick 2).",
+    )
+    worker.add_argument(
+        "--address",
+        default=None,
+        help="Temporal frontend address (default: QA_TEMPORAL_ADDRESS or 127.0.0.1:7233).",
+    )
+    worker.add_argument(
+        "--task-queue",
+        default=None,
+        help="Task queue to poll (default: QA_TEMPORAL_TASK_QUEUE or qa-platform).",
+    )
+
     return parser
 
 
@@ -171,6 +186,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _db_upgrade()
         parser.error(f"Unknown db command: {args.db_command}")  # pragma: no cover
         return 2  # pragma: no cover
+
+    if args.command == "worker":
+        from .worker import serve_worker
+
+        return serve_worker(address=args.address, task_queue=args.task_queue)
 
     try:
         if args.command == "demo":
