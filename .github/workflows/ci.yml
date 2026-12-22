@@ -66,7 +66,14 @@ jobs:
 
       - name: Brick 1 gate — run survives restart and is served by the API
         run: |
+          # The buggy sample finds 3 failures, so the demo exits 1 by design.
+          # GitHub runs this block with `bash -eo pipefail`, which would abort
+          # before the parity script below; capture the exit code explicitly.
+          set +e
           python -m qa_platform demo --persist --output reports/ci-persisted
+          status=$?
+          set -e
+          test "$status" -eq 1
           python - <<'PY'
           import json, sys
           from qa_platform.control_api import create_app
