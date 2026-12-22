@@ -7,14 +7,14 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 - Project root: `E:\qa-agent-platform`
 - Remote: `origin` → <https://github.com/santhoshraj12333-glitch/SoftwareTestPilot> (private, created 2026-12-22).
 - CI: **GitHub Actions genuinely green** — run [`50990410992`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50990410992), Python 3.11 + 3.12, 17/17 steps each. Do not claim CI passed for any run you have not actually observed.
-- Current phase: **Brick 2 — durable workflow + governance. Step A (Alembic migrations) complete, 106 tests green locally.**
+- Current phase: **Brick 2 — durable workflow + governance. Steps A (Alembic) and B (governance core) complete, 139 tests green locally.**
 - Brick 1: **approved by the human (2026-12-22)** — no open items.
-- Next action: Step B — governance core (`audit_events`, `approvals`, run-level risk policy, typed workflow contracts), then Step C (Temporal workflow/worker), Step D (integration tests + CI gate + push + observe Actions). Plan and acceptance criteria G1–G10: `docs/STATUS.md` (Brick 2 section) and `docs/PLAN.md` §6.
+- Next action: Step C — Temporal SDK, `RunCheckWorkflow` + idempotent activities, `qa_platform worker` CLI, durable run/approval/cancel endpoints (503 when no client), time-skipping workflow tests. Then Step D (integration tests, CI gate, push, observe Actions). Plan and acceptance criteria G1–G10: `docs/STATUS.md` (Brick 2 section) and `docs/PLAN.md` §6.
 - Do not start a later step until the current step's gate is green.
 - Last verified commands:
-  - `pytest` → 106 passed (102 pre-Brick-2 + 4 migration tests)
+  - `pytest` → 139 passed (102 pre-Brick-2 + 4 Step A + 33 Step B)
   - `ruff check src tests alembic` → clean
-  - `mypy src alembic` → clean (23 files)
+  - `mypy src alembic` → clean (29 files)
   - `cd ui && npm run build` → tsc + vite clean
   - `python -m qa_platform demo` → 8 passed / 3 failed / 0 not run (exit 1)
   - `python -m qa_platform demo --fixed` → 11 passed / 0 failed / 0 not run (exit 0)
@@ -22,6 +22,8 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
   - CI gate step executed locally under `bash -eo pipefail` → exit 0 (`restart-survival and report-parity OK`).
   - `python -m alembic upgrade head` on a scratch PostgreSQL DB → `PG PARITY OK: 8 tables, 64 columns, 19 indexes` vs the live DB.
   - `python -m alembic stamp 0001` on the live DB → `0001 (head)`, row counts unchanged (2/23/23/1/1).
+  - `python -m alembic upgrade head` (Step B) on the live DB → `0002 (head)`, 11 tables, data intact, server healthy.
+  - GitHub Actions run `50999308267` on `cce8dc4` (Step A) → observed `completed/success`, 3.11 + 3.12.
 
 ### Brick 1 layout
 
@@ -34,6 +36,17 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 - `service.py` — `run_check`, `run_demo`, `demo_server`, `persist_report`.
 - `cli.py` — `demo`, `check`, `serve` commands (`--persist`, `--project`).
 - `ui/` — React + TypeScript + Vite SPA; build output is mounted at `/`.
+
+### Brick 2 layout (Steps A + B)
+
+- `alembic.ini`, `alembic/env.py` — migrations; URL always from `qa_platform.settings`.
+- `alembic/versions/0001_brick1_schema.py` — exact Brick 1 schema (adopt existing DBs with `alembic stamp 0001`).
+- `alembic/versions/0002_brick2_governance.py` — `audit_events` + `approvals`.
+- `src/qa_platform/audit.py` — append-only audit writer (immutability listeners live in `db_models.py`).
+- `src/qa_platform/approvals.py` — approval lifecycle bound to target + environment + plan hash + expiry.
+- `src/qa_platform/risk_policy.py` — run-level `EXECUTE | APPROVAL_REQUIRED | BLOCKED` wrapping `policy.classify_request`.
+- `src/qa_platform/workflows/contracts.py` — typed Pydantic contracts for the workflow (Step C adds the workflow itself).
+- `tests/test_migrations.py`, `test_audit.py`, `test_approvals.py`, `test_risk_policy.py`, `test_contracts.py`, `test_governance_no_llm.py` — the gates.
 
 ## Read in this order
 

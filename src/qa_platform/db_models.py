@@ -10,14 +10,16 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    Connection,
     DateTime,
     ForeignKey,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    event,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, Mapper, mapped_column, relationship
 
 
 def utcnow() -> datetime:
@@ -173,3 +175,71 @@ class RunResult(Base):
     evidence_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     run: Mapped[Run] = relationship(back_populates="results")
+
+
+class AuditEvent(Base):
+    """One immutable governance event.
+
+    ``audit_events`` is append-only: updating or deleting a row raises
+    (listeners below). Brick 1 tables are untouched by this model.
+    """
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    actor: Mapped[str] = mapped_column(String(200), default="system")
+    action: Mapped[str] = mapped_column(String(100), index=True)
+    entity_type: Mapped[str] = mapped_column(String(64))
+    entity_id: Mapped[str] = mapped_column(String(200), index=True)
+    detail_json: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class Approval(Base):
+    """A human approval for one planned test, bound to exactly what was approved.
+
+    The binding fields (``target_url``, ``environment``, ``plan_hash``,
+    ``expires_at``) must all still match at execution time, otherwise the
+    approval is refused (acceptance G2). ``approvals`` rows are mutable only
+    through the decision lifecycle; audit records the history.
+    """
+
+    __tablename__ = "approvals"
+    __table_args__ = (UniqueConstraint("workflow_run_id", "test_key"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    workflow_run_id: Mapped[str] = mapped_column(String(200))
+    test_key: Mapped[str] = mapped_column(String(200))
+    target_url: Mapped[str] = mapped_column(String(500))
+    environment: Mapped[str] = mapped_column(String(32))
+    plan_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    requested_by: Mapped[str] = mapped_column(String(200), default="system")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+@event.listens_for(AuditEvent, "before_update")
+def _audit_events_are_append_only(
+    mapper: Mapper[AuditEvent], connection: Connection, target: AuditEvent
+) -> None:
+    """G6: no code path may rewrite an audit event."""
+    raise ValueError(
+        f"audit event {target.id} cannot be modified: audit_events is append-only"
+    )
+
+
+@event.listens_for(AuditEvent, "before_delete")
+def _audit_events_cannot_be_deleted(
+    mapper: Mapper[AuditEvent], connection: Connection, target: AuditEvent
+) -> None:
+    """G6: no code path may remove an audit event."""
+    raise ValueError(
+        f"audit event {target.id} cannot be deleted: audit_events is append-only"
+    )
