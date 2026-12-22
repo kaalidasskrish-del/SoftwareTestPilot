@@ -42,7 +42,7 @@ jobs:
           npm run build
 
       - name: Lint
-        run: python -m ruff check src tests alembic
+        run: python -m ruff check src tests alembic scripts
 
       - name: Type check
         run: python -m mypy src alembic
@@ -98,6 +98,9 @@ jobs:
           assert stored["results"] == on_disk["results"], "API and CLI results differ"
           print("restart-survival and report-parity OK:", run_id)
           PY
+
+      - name: Brick 2 gate — durable run executes through Temporal with audit proof
+        run: python scripts/brick2_gate.py
 
       - name: Upload reports
         if: always()

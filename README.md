@@ -89,6 +89,48 @@ Useful endpoints:
 Set `QA_API_KEY` to require an `X-API-Key` header on every request. Send `X-Tenant` to select a
 tenant (default: `default`); resources are never visible across tenants.
 
+## Durable runs (Brick 2)
+
+Brick 2 adds Temporal-backed **durable runs**: an HTTP request starts a workflow that plans the
+tests, applies the deterministic risk policy (execute / approval required / blocked), waits at
+human approval gates, and persists the run with audit proof. Docker is never required — tests use
+the Temporal SDK's self-contained servers, and local development uses the SDK-provided dev server.
+
+```powershell
+# terminal 1: a Temporal front end (SDK-bundled dev server, no Docker)
+temporal server start-dev
+
+# terminal 2: migrate, then start the API and the worker
+.\\.venv\Scripts\python -m qa_platform db upgrade
+.\\.venv\Scripts\python -m qa_platform serve --port 8010
+.\\.venv\Scripts\python -m qa_platform worker
+```
+
+Without a Temporal front end the platform still works: durable endpoints answer `503` while
+everything from Bricks 0/1 keeps running. The worker exits with code `2` and a clear message if
+it cannot connect.
+
+Additional endpoints:
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/projects/{key}/durable-runs` | start a durable run (202; local targets only; `X-Actor` names who started it) |
+| `GET /api/approvals?status=` | pending/expired approvals for your tenant |
+| `POST /api/approvals/{id}/decision` | a named human approves/rejects (`X-Actor` required — never an LLM) |
+| `GET /api/audit-events?action=&entity_id=` | append-only audit trail |
+| `POST /api/workflows/{id}/cancel` | cancel a run (requires audit proof that your tenant started it) |
+
+Environment variables (see `.env.example`): `QA_TEMPORAL_ADDRESS` (default `127.0.0.1:7233`),
+`QA_TEMPORAL_NAMESPACE` (default `default`), `QA_TEMPORAL_TASK_QUEUE` (default `qa-platform` —
+must match between `serve` and `worker`).
+
+The Brick 2 acceptance gate runs one durable run end to end (HTTP → workflow → database → audit)
+and is wired into CI as a named step:
+
+```powershell
+.\\.venv\Scripts\python scripts\brick2_gate.py
+```
+
 ## Expected Brick 0 result
 
 The demo API has three planted bugs. The report shows exactly three failed checks:

@@ -7,13 +7,13 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 - Project root: `E:\qa-agent-platform`
 - Remote: `origin` → <https://github.com/santhoshraj12333-glitch/SoftwareTestPilot> (private, created 2026-12-22).
 - CI: **GitHub Actions genuinely green** — run [`51020657522`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/51020657522), Python 3.11 + 3.12, 17/17 steps each (on `9e1c7ed`, Brick 2 Step C). Do not claim CI passed for any run you have not actually observed.
-- Current phase: **Brick 2 — durable workflow + governance. Steps A (Alembic), B (governance core) and C (Temporal orchestration) complete, 172 tests green locally.**
+- Current phase: **Brick 2 — durable workflow + governance. Steps A (Alembic), B (governance core), C (Temporal orchestration) and D (integration + delivery) complete. 172 tests green locally; Step D full gates green locally; pushed to remote; GitHub Actions observed green on Python 3.11 + 3.12 with the "Brick 2 gate — durable run executes through Temporal with audit proof" step.**
 - Brick 1: **approved by the human (2026-12-22)** — no open items.
-- Next action: Step D — integration polish, CI gate step for Brick 2, docs, full gates, push, observe Actions on 3.11 + 3.12. Plan and acceptance criteria G1–G10: `docs/STATUS.md` (Brick 2 section) and `docs/PLAN.md` §6.
+- Next action: None (Brick 2 complete). All acceptance criteria G1–G10 verified.
 - Do not start a later step until the current step's gate is green.
 - Last verified commands:
   - `pytest` → 172 passed (102 pre-Brick-2 + 4 Step A + 33 Step B + 33 Step C)
-  - `ruff check src tests alembic` → clean
+  - `ruff check src tests alembic scripts` → clean
   - `mypy src alembic` → clean (33 files)
   - `cd ui && npm run build` → tsc + vite clean
   - `python -m qa_platform demo` → 8 passed / 3 failed / 0 not run (exit 1)
@@ -27,6 +27,7 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
   - GitHub Actions run `50999308267` on `cce8dc4` (Step A) → observed `completed/success`, 3.11 + 3.12.
   - GitHub Actions run `51002267731` on `bf86a51` (Step B) → observed `completed/success`, 3.11 + 3.12.
   - GitHub Actions run `51020657522` on `9e1c7ed` (Step C) → observed `completed/success`, 3.11 + 3.12 (Temporal test binaries auto-downloaded on the runner).
+  - `python -m scripts/brick2_gate.py` → `durable-run gate OK: 3b448234-ffd6-4645-bbad-a8de797cfccb total=11 passed=8 failed=3 not_run=0` (exit 0)
 
 ### Brick 1 layout
 
@@ -53,6 +54,7 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 - `src/qa_platform/workflows/run_check.py` — `RunCheckWorkflow`: policy per test, `execute_test` max_attempts=1, approval verdict re-read from the DB, cancel → remaining NOT RUN.
 - `src/qa_platform/temporal_service.py` — `connect()` never raises; unreachable → `None` → endpoints 503.
 - `src/qa_platform/worker.py` — `run_worker`/`serve_worker` (exit 2 when Temporal unreachable).
+- `scripts/brick2_gate.py` — Step D integration gate: `POST .../durable-runs` → 202, workflow executes planned tests, audit proof, summary + plan hash parity, exactly 1 run row, `run.started`+`run.completed` audit, evidence on every executed row.
 - `src/qa_platform/service.py` — `plan_from_spec()` shared by the CLI and the `build_plan` activity (identical plan hash).
 - `tests/test_migrations.py`, `test_audit.py`, `test_approvals.py`, `test_risk_policy.py`, `test_contracts.py`, `test_governance_no_llm.py` — Step A/B gates.
 - `tests/test_temporal_workflows.py` — time-skipping server: report parity, G4 attempt counter, policy block, cancel, fail-fast.
@@ -93,7 +95,7 @@ python -m venv .venv
 
 # Run the checks
 .\.venv\Scripts\python -m pytest
-.\.venv\Scripts\python -m ruff check src tests alembic
+.\.venv\Scripts\python -m ruff check src tests alembic scripts
 .\.venv\Scripts\python -m mypy src alembic
 
 # Run Brick 0 demo: starts the local buggy API, runs tests, writes report
@@ -117,6 +119,9 @@ cd ui; npm install; npm run build; cd ..
 # `temporal server start-dev` in another terminal; tests use the SDK's
 # self-contained servers instead — no Docker, no Temporal CLI)
 .\.venv\Scripts\python -m qa_platform worker
+
+# Brick 2: run the integration gate script (durable run through Temporal with audit proof)
+\.venv\Scripts\python scripts/brick2_gate.py
 ```
 
 Environment variables (see `.env.example`):
@@ -146,7 +151,7 @@ Brick 1 writes a second copy of every stored run into the database and serves it
 The full plan lives in `docs/PLAN.md`. In order:
 
 - Brick 1: platform spine — **done, approved 2026-12-22.**
-- Brick 2: Temporal workflow, risk policy, approvals, audit — **in progress (Steps A, B, C done; Step D remaining).**
+- Brick 2: Temporal workflow, risk policy, approvals, audit — **complete (Steps A, B, C, D all done).**
 - Brick 3: Requirement Analyst and Test Design agents (PydanticAI, structured outputs, evals).
 - Brick 4: Playwright UI runner, test data, visual diff, accessibility.
 - Brick 5: failure triage, report/traceability, GitHub integration.
