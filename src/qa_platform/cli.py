@@ -76,6 +76,16 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="127.0.0.1", help="Bind address (localhost only).")
     serve.add_argument("--port", type=int, default=8000, help="Port to listen on.")
 
+    db = subparsers.add_parser(
+        "db",
+        help="Database maintenance (Alembic migrations).",
+    )
+    db_subparsers = db.add_subparsers(dest="db_command", required=True)
+    db_subparsers.add_parser(
+        "upgrade",
+        help="Apply all Alembic migrations to the configured database, then seed defaults.",
+    )
+
     return parser
 
 
@@ -95,6 +105,53 @@ def _configure_stdout() -> None:
             pass
 
 
+def _find_alembic_ini() -> Path | None:
+    """Locate alembic.ini from the working directory upward, then the package root.
+
+    Editable installs keep ``alembic.ini`` at the repository root next to
+    ``src/``; running from the repository finds it via the working directory.
+    Either search is enough, so both are tried.
+    """
+    starts = (Path.cwd(), Path(__file__).resolve().parent)
+    seen: set[Path] = set()
+    for start in starts:
+        for directory in (start, *start.parents):
+            if directory in seen:
+                continue
+            seen.add(directory)
+            candidate = directory / "alembic.ini"
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def _db_upgrade() -> int:
+    """Apply all Alembic migrations to the configured database, then seed defaults.
+
+    This is the deployment path: schema comes from migrations only (never
+    ``create_all``), so a model that drifted from its migration fails loudly
+    instead of silently patching the database.
+    """
+    ini = _find_alembic_ini()
+    if ini is None:
+        print("ERROR: alembic.ini not found; run from the repository.", file=sys.stderr)
+        return 2
+
+    try:
+        from alembic import command as alembic_command
+        from alembic.config import Config
+    except ImportError:  # pragma: no cover - alembic is a hard dependency
+        print("ERROR: alembic is not installed.", file=sys.stderr)
+        return 2
+
+    from .storage import seed_defaults
+
+    alembic_command.upgrade(Config(str(ini)), "head")
+    seed_defaults()
+    print("Database migrated to head; default tenant and project ensured.")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     _configure_stdout()
     parser = build_parser()
@@ -108,6 +165,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         serve(host=args.host, port=args.port)
         return 0
+
+    if args.command == "db":
+        if args.db_command == "upgrade":
+            return _db_upgrade()
+        parser.error(f"Unknown db command: {args.db_command}")  # pragma: no cover
+        return 2  # pragma: no cover
 
     try:
         if args.command == "demo":

@@ -62,6 +62,22 @@ def init_database(session: Session | None = None) -> None:
             db.close()
 
 
+def seed_defaults() -> None:
+    """Seed the default tenant and sample project if they are missing.
+
+    Used by ``qa_platform db upgrade`` *after* Alembic has built the schema.
+    Unlike :func:`init_database` this never calls ``create_all``: schema comes
+    from migrations only, so a model that drifted from its migration fails
+    loudly instead of silently patching the database.
+    """
+    db = new_session()
+    try:
+        _seed(db)
+        db.commit()
+    finally:
+        db.close()
+
+
 def _seed(session: Session) -> None:
     tenant = session.scalar(select(Tenant).where(Tenant.slug == DEFAULT_TENANT_SLUG))
     if tenant is None:

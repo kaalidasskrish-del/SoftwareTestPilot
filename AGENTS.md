@@ -7,19 +7,21 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 - Project root: `E:\qa-agent-platform`
 - Remote: `origin` → <https://github.com/santhoshraj12333-glitch/SoftwareTestPilot> (private, created 2026-12-22).
 - CI: **GitHub Actions genuinely green** — run [`50990410992`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50990410992), Python 3.11 + 3.12, 17/17 steps each. Do not claim CI passed for any run you have not actually observed.
-- Current phase: **Brick 1 — platform spine (implemented, gates green locally + on GitHub Actions)**
-- Open item: **human review of the web UI** (`http://127.0.0.1:8010`) and `reports/latest/report.md`.
-- Next action: if the human approves, start Brick 2 (`docs/PLAN.md` §6 — Temporal workflow, risk policy, approvals, audit). If not, fix the requested issues first.
-- Do not start a later brick until the current brick's gate is green *and* the human has reviewed the result.
+- Current phase: **Brick 2 — durable workflow + governance. Step A (Alembic migrations) complete, 106 tests green locally.**
+- Brick 1: **approved by the human (2026-12-22)** — no open items.
+- Next action: Step B — governance core (`audit_events`, `approvals`, run-level risk policy, typed workflow contracts), then Step C (Temporal workflow/worker), Step D (integration tests + CI gate + push + observe Actions). Plan and acceptance criteria G1–G10: `docs/STATUS.md` (Brick 2 section) and `docs/PLAN.md` §6.
+- Do not start a later step until the current step's gate is green.
 - Last verified commands:
-  - `pytest` → 102 passed
-  - `ruff check src tests` → clean
-  - `mypy src` → clean (21 files)
+  - `pytest` → 106 passed (102 pre-Brick-2 + 4 migration tests)
+  - `ruff check src tests alembic` → clean
+  - `mypy src alembic` → clean (23 files)
   - `cd ui && npm run build` → tsc + vite clean
   - `python -m qa_platform demo` → 8 passed / 3 failed / 0 not run (exit 1)
   - `python -m qa_platform demo --fixed` → 11 passed / 0 failed / 0 not run (exit 0)
   - `python -m qa_platform demo --persist` + `serve` → run stored in PostgreSQL, UI shows the same 11/8/3/0 report.
   - CI gate step executed locally under `bash -eo pipefail` → exit 0 (`restart-survival and report-parity OK`).
+  - `python -m alembic upgrade head` on a scratch PostgreSQL DB → `PG PARITY OK: 8 tables, 64 columns, 19 indexes` vs the live DB.
+  - `python -m alembic stamp 0001` on the live DB → `0001 (head)`, row counts unchanged (2/23/23/1/1).
 
 ### Brick 1 layout
 
@@ -66,8 +68,8 @@ python -m venv .venv
 
 # Run the checks
 .\.venv\Scripts\python -m pytest
-.\.venv\Scripts\python -m ruff check src tests
-.\.venv\Scripts\python -m mypy src
+.\.venv\Scripts\python -m ruff check src tests alembic
+.\.venv\Scripts\python -m mypy src alembic
 
 # Run Brick 0 demo: starts the local buggy API, runs tests, writes report
 .\.venv\Scripts\python -m qa_platform demo
@@ -82,6 +84,9 @@ cd ui; npm install; npm run build; cd ..
 .\.venv\Scripts\python -m qa_platform demo --persist
 .\.venv\Scripts\python -m qa_platform serve --port 8010
 # open http://127.0.0.1:8010
+
+# Brick 2: apply Alembic migrations to the configured database, then seed defaults
+.\.venv\Scripts\python -m qa_platform db upgrade
 ```
 
 Environment variables (see `.env.example`):
@@ -107,15 +112,17 @@ Brick 1 writes a second copy of every stored run into the database and serves it
 
 The full plan lives in `docs/PLAN.md`. In order:
 
-- Brick 1: platform spine — **done, awaiting human review.**
-- Brick 2: Temporal workflow, risk policy, approvals, audit.
+- Brick 1: platform spine — **done, approved 2026-12-22.**
+- Brick 2: Temporal workflow, risk policy, approvals, audit — **in progress (Step A: Alembic done).**
 - Brick 3: Requirement Analyst and Test Design agents (PydanticAI, structured outputs, evals).
 - Brick 4: Playwright UI runner, test data, visual diff, accessibility.
 - Brick 5: failure triage, report/traceability, GitHub integration.
 - Brick 6: Automation Author and production hardening.
 
-Do not add LangGraph, Docker, Temporal, or AI keys for the current brick. Add them only in the
-brick that needs them. PostgreSQL and the React UI already exist (Brick 1).
+Do not add LangGraph or AI keys outside the brick that needs them (Brick 3). Docker is never
+required: Brick 2 uses the Temporal SDK's self-contained test/dev servers (auto-downloaded
+binaries), because this machine has no Docker/podman. PostgreSQL and the React UI already
+exist (Brick 1).
 
 ## Definition of done for a brick
 

@@ -42,10 +42,10 @@ jobs:
           npm run build
 
       - name: Lint
-        run: python -m ruff check src tests
+        run: python -m ruff check src tests alembic
 
       - name: Type check
-        run: python -m mypy src
+        run: python -m mypy src alembic
 
       - name: Unit and acceptance tests
         run: python -m pytest
