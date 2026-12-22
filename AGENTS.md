@@ -6,7 +6,7 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 
 - Project root: `E:\qa-agent-platform`
 - Remote: `origin` → <https://github.com/santhoshraj12333-glitch/SoftwareTestPilot> (private, created 2026-12-22).
-- CI: **GitHub Actions genuinely green** — run [`50990410992`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50990410992), Python 3.11 + 3.12, 17/17 steps each. Do not claim CI passed for any run you have not actually observed.
+- CI: **GitHub Actions genuinely green** — run [`51020657522`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/51020657522), Python 3.11 + 3.12, 17/17 steps each (on `9e1c7ed`, Brick 2 Step C). Do not claim CI passed for any run you have not actually observed.
 - Current phase: **Brick 2 — durable workflow + governance. Steps A (Alembic), B (governance core) and C (Temporal orchestration) complete, 172 tests green locally.**
 - Brick 1: **approved by the human (2026-12-22)** — no open items.
 - Next action: Step D — integration polish, CI gate step for Brick 2, docs, full gates, push, observe Actions on 3.11 + 3.12. Plan and acceptance criteria G1–G10: `docs/STATUS.md` (Brick 2 section) and `docs/PLAN.md` §6.
@@ -26,6 +26,7 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
   - `python -m alembic upgrade head` (Step B) on the live DB → `0002 (head)`, 11 tables, data intact, server healthy.
   - GitHub Actions run `50999308267` on `cce8dc4` (Step A) → observed `completed/success`, 3.11 + 3.12.
   - GitHub Actions run `51002267731` on `bf86a51` (Step B) → observed `completed/success`, 3.11 + 3.12.
+  - GitHub Actions run `51020657522` on `9e1c7ed` (Step C) → observed `completed/success`, 3.11 + 3.12 (Temporal test binaries auto-downloaded on the runner).
 
 ### Brick 1 layout
 
