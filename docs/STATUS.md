@@ -1,9 +1,12 @@
 # Project Status — Interactive Checklist
 
-**Updated:** 2026-12-21  
+**Updated:** 2026-12-22  
 **Current brick:** Brick 1 — platform spine  
-**Current status:** implemented, gates green locally, **waiting for human review**  
+**Current status:** implemented, gates green locally **and verified by a genuine GitHub Actions run**, **waiting for human review**  
 **Next action:** human reviews the UI at `http://127.0.0.1:8010` and `reports/latest/report.md`, then either requests changes or authorizes Brick 2 (Temporal workflow + approvals).
+
+**Remote:** `origin` → <https://github.com/santhoshraj12333-glitch/SoftwareTestPilot> (private)  
+**CI:** run [`50990410992`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50990410992) — **success**, Python 3.11 + 3.12, 17/17 steps each, on `cf6deed`.
 
 This file is the source of truth for progress. Any new AI agent must read `AGENTS.md` and this file before continuing.
 
@@ -70,6 +73,7 @@ This file is the source of truth for progress. Any new AI agent must read `AGENT
 - [x] `mypy src` passes (21 files).
 - [x] UI bundle served with executable MIME types and no stale conditional responses (two real bugs found and fixed).
 - [x] CI gate script reads reports as UTF-8; CLI prints UTF-8 on Windows consoles (encoding fixes + regression tests).
+- [x] **GitHub Actions CI genuinely ran green** — run `50990410992` on Python 3.11 and 3.12, all 17 steps each, both Brick 0 gates + Brick 1 restart/parity gate included.
 - [ ] **Human reviewed the UI.** ← only open item for Brick 1
 
 ## Bricks 2–6 (not started)
@@ -107,6 +111,8 @@ This file is the source of truth for progress. Any new AI agent must read `AGENT
 | API report equals CLI report byte for byte | `tests/test_control_api.py::test_api_report_is_byte_identical_to_the_cli_report` |
 | Tenant isolation and API-key auth | `tests/test_control_api.py` |
 | UI serves executable assets | `tests/test_control_api.py::test_ui_bundle_is_served_with_executable_mime_types` |
+| CI genuinely ran green (3.11 + 3.12, all steps) | <https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50990410992> |
+| CI gate survives GitHub's `bash -eo pipefail` | commit `cf6deed` (the step exits 1 before the fix, 0 after) |
 
 ---
 
@@ -123,3 +129,5 @@ This file is the source of truth for progress. Any new AI agent must read `AGENT
 - **2026-12-21:** Two real UI bugs found and fixed during browser verification: Windows serving `.js` as `text/plain`, and stale `304` responses resurrecting a poisoned cache. Both now covered by regression tests.
 - **2026-12-21:** Brick 1 gates verified locally: 100 tests, `ruff`, `mypy`, UI build, run-restart survival, CLI/API/UI report parity (browser check showed 11/8/3/0 with the same three failures). Awaiting human review of the UI.
 - **2026-12-21:** Honest audit found and fixed two encoding fragilities: (1) the CI gate script read `report.json` without `encoding="utf-8"` (Windows locale decoding corrupted non-ASCII test names and failed the parity assertion); (2) the CLI printed report text through cp1252 stdout, garbling em dashes on Windows consoles. Now `cli._configure_stdout()` forces UTF-8 + `replace`, with regression tests. Full suite re-verified: **102 passed**, `ruff`/`mypy` clean, CI gate script passes locally (exit 0).
+- **2026-12-22:** Baseline verification at `f960fa9`: working tree clean; `pytest` 102 passed, `ruff`, `mypy`, UI build, both Brick 0 gates and the Brick 1 gate all green. Running the extracted Brick 1 step under GitHub's real shell (`bash -eo pipefail`) exposed a genuine blocker: `demo --persist` exits 1 by design (3 bugs), so `set -e` aborted the step before the parity script ran — PowerShell could never reproduce this. Fixed in `cf6deed` with the same `set +e`/`set -e` pattern the Brick 0 gate already used (+7 lines, CI file only, zero product code). Verified the committed blob is LF-only so the `PY` heredoc works on the runner.
+- **2026-12-22:** Created private remote `origin` → `santhoshraj12333-glitch/SoftwareTestPilot`, pushed `main`. **GitHub Actions run [`50990410992`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50990410992) genuinely completed with `success`** on Python 3.11 and 3.12: 17/17 steps each, both Brick 0 gates, the Brick 1 restart/parity gate, and both report artifacts uploaded (9589 / 9573 bytes). Only annotation: a Node.js 20 deprecation warning on `actions/checkout@v4`, `setup-node@v4`, `setup-python@v5`, `upload-artifact@v4` (maintenance item, not a failure). CI is now real, not theoretical.

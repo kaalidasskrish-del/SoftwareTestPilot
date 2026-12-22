@@ -5,7 +5,9 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 ## Current state
 
 - Project root: `E:\qa-agent-platform`
-- Current phase: **Brick 1 — platform spine (implemented, gates green locally)**
+- Remote: `origin` → <https://github.com/santhoshraj12333-glitch/SoftwareTestPilot> (private, created 2026-12-22).
+- CI: **GitHub Actions genuinely green** — run [`50990410992`](https://github.com/santhoshraj12333-glitch/SoftwareTestPilot/actions/runs/50990410992), Python 3.11 + 3.12, 17/17 steps each. Do not claim CI passed for any run you have not actually observed.
+- Current phase: **Brick 1 — platform spine (implemented, gates green locally + on GitHub Actions)**
 - Open item: **human review of the web UI** (`http://127.0.0.1:8010`) and `reports/latest/report.md`.
 - Next action: if the human approves, start Brick 2 (`docs/PLAN.md` §6 — Temporal workflow, risk policy, approvals, audit). If not, fix the requested issues first.
 - Do not start a later brick until the current brick's gate is green *and* the human has reviewed the result.
@@ -17,6 +19,7 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
   - `python -m qa_platform demo` → 8 passed / 3 failed / 0 not run (exit 1)
   - `python -m qa_platform demo --fixed` → 11 passed / 0 failed / 0 not run (exit 0)
   - `python -m qa_platform demo --persist` + `serve` → run stored in PostgreSQL, UI shows the same 11/8/3/0 report.
+  - CI gate step executed locally under `bash -eo pipefail` → exit 0 (`restart-survival and report-parity OK`).
 
 ### Brick 1 layout
 
