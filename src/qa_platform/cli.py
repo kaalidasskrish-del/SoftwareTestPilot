@@ -79,7 +79,24 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _configure_stdout() -> None:
+    """Print report text correctly on Windows consoles.
+
+    Windows Python defaults stdout to the locale encoding (cp1252), which
+    cannot represent characters such as the em dash used in test names.
+    Force UTF-8 and replace anything the console still cannot render, so a
+    terminal never garbles or crashes on report output.
+    """
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):  # pragma: no cover - closed/stdout swapped
+            pass
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    _configure_stdout()
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
 

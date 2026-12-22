@@ -57,12 +57,12 @@ jobs:
           status=$?
           set -e
           test "$status" -eq 1
-          python -c "import json,sys; r=json.load(open('reports/ci-buggy/report.json')); sys.exit(0 if r['summary']['failed']==3 and r['summary']['not_run']==0 else 1)"
+          python -c "import json,sys; r=json.load(open('reports/ci-buggy/report.json', encoding='utf-8')); sys.exit(0 if r['summary']['failed']==3 and r['summary']['not_run']==0 else 1)"
 
       - name: Brick 0 gate — fixed control must have 0 failures
         run: |
           python -m qa_platform demo --fixed --output reports/ci-fixed
-          python -c "import json,sys; r=json.load(open('reports/ci-fixed/report.json')); sys.exit(0 if r['summary']['failed']==0 else 1)"
+          python -c "import json,sys; r=json.load(open('reports/ci-fixed/report.json', encoding='utf-8')); sys.exit(0 if r['summary']['failed']==0 else 1)"
 
       - name: Brick 1 gate — run survives restart and is served by the API
         run: |
@@ -84,7 +84,9 @@ jobs:
           detail = fresh.get(f"/api/runs/{run_id}")
           assert detail.status_code == 200, detail.text
           stored = detail.json()
-          on_disk = json.load(open("reports/ci-persisted/report.json"))
+          # encoding= is required: report.json is UTF-8, and on Windows the
+          # default locale encoding (cp1252) corrupts non-ASCII test names.
+          on_disk = json.load(open("reports/ci-persisted/report.json", encoding="utf-8"))
           assert stored["summary"] == on_disk["summary"], "API and CLI summaries differ"
           assert stored["results"] == on_disk["results"], "API and CLI results differ"
           print("restart-survival and report-parity OK:", run_id)

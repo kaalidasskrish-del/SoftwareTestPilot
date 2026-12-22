@@ -55,3 +55,39 @@ def test_help_lists_both_commands(capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr()
     assert "demo" in captured.out
     assert "check" in captured.out
+
+
+def test_configure_stdout_forces_utf8_and_never_crashes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows defaults stdout to cp1252, which garbles report characters."""
+    from qa_platform import cli
+
+    calls: list[tuple[str, str]] = []
+
+    class Replacable:
+        def reconfigure(self, *, encoding: str, errors: str) -> None:
+            calls.append((encoding, errors))
+
+    class Bare:
+        """A stream with no reconfigure method (e.g. some pytest captures)."""
+
+    monkeypatch.setattr(cli.sys, "stdout", Replacable())
+    cli._configure_stdout()
+    assert calls == [("utf-8", "replace")]
+
+    monkeypatch.setattr(cli.sys, "stdout", Bare())
+    cli._configure_stdout()  # must not raise
+
+
+def test_configure_stdout_survives_a_broken_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qa_platform import cli
+
+    class Broken:
+        def reconfigure(self, *, encoding: str, errors: str) -> None:
+            raise ValueError("stream closed")
+
+    monkeypatch.setattr(cli.sys, "stdout", Broken())
+    cli._configure_stdout()  # must not raise

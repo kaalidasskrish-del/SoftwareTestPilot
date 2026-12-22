@@ -69,6 +69,7 @@ This file is the source of truth for progress. Any new AI agent must read `AGENT
 - [x] `ruff check src tests` passes.
 - [x] `mypy src` passes (21 files).
 - [x] UI bundle served with executable MIME types and no stale conditional responses (two real bugs found and fixed).
+- [x] CI gate script reads reports as UTF-8; CLI prints UTF-8 on Windows consoles (encoding fixes + regression tests).
 - [ ] **Human reviewed the UI.** ← only open item for Brick 1
 
 ## Bricks 2–6 (not started)
@@ -83,7 +84,7 @@ This file is the source of truth for progress. Any new AI agent must read `AGENT
 
 ## Quality gate checklist (run before every commit)
 
-- [x] `python -m pytest` — 100 passed.
+- [x] `python -m pytest` — 102 passed.
 - [x] `python -m ruff check src tests` — All checks passed.
 - [x] `python -m mypy src` — no issues in 21 source files.
 - [x] `cd ui && npm run build` — tsc + vite clean.
@@ -121,3 +122,4 @@ This file is the source of truth for progress. Any new AI agent must read `AGENT
 - **2026-12-21:** React + TypeScript + Vite UI built and mounted on the control plane (projects, project, run, evidence, traceability views).
 - **2026-12-21:** Two real UI bugs found and fixed during browser verification: Windows serving `.js` as `text/plain`, and stale `304` responses resurrecting a poisoned cache. Both now covered by regression tests.
 - **2026-12-21:** Brick 1 gates verified locally: 100 tests, `ruff`, `mypy`, UI build, run-restart survival, CLI/API/UI report parity (browser check showed 11/8/3/0 with the same three failures). Awaiting human review of the UI.
+- **2026-12-21:** Honest audit found and fixed two encoding fragilities: (1) the CI gate script read `report.json` without `encoding="utf-8"` (Windows locale decoding corrupted non-ASCII test names and failed the parity assertion); (2) the CLI printed report text through cp1252 stdout, garbling em dashes on Windows consoles. Now `cli._configure_stdout()` forces UTF-8 + `replace`, with regression tests. Full suite re-verified: **102 passed**, `ruff`/`mypy` clean, CI gate script passes locally (exit 0).

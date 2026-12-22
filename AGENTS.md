@@ -10,7 +10,7 @@ This repository is a growing AI-assisted QA automation platform. **Read this fil
 - Next action: if the human approves, start Brick 2 (`docs/PLAN.md` §6 — Temporal workflow, risk policy, approvals, audit). If not, fix the requested issues first.
 - Do not start a later brick until the current brick's gate is green *and* the human has reviewed the result.
 - Last verified commands:
-  - `pytest` → 100 passed
+  - `pytest` → 102 passed
   - `ruff check src tests` → clean
   - `mypy src` → clean (21 files)
   - `cd ui && npm run build` → tsc + vite clean
